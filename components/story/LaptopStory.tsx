@@ -106,6 +106,7 @@ export default function LaptopStory({ children }: { children: ReactNode }) {
     let cancelled = false;
     let revert = () => {};
     const stage = el.querySelector<HTMLElement>(".lt-stage")!;
+    const screen = el.querySelector<HTMLElement>(".lt-screen")!;
     const erpEl = el.querySelector<HTMLElement>(".lt-erp")!;
     const holo = el.querySelector<SVGSVGElement>(".lt-holo")!;
     const hq = (k: string) => holo.querySelector<SVGElement>(`[data-h="${k}"]`);
@@ -178,6 +179,30 @@ export default function LaptopStory({ children }: { children: ReactNode }) {
     };
     const erpRefs = collectErp(erpEl);
 
+    /* Keep the screen sharp while the camera moves. Chrome draws a moving layer
+       once and then only scales that picture, so the screen is drawn at the
+       largest zoom it has been seen at (normally full size, as the story starts
+       on the real page) and the picture is reused when the camera pulls back.
+       When the camera moves in closer than that picture, it is drawn again. */
+    let sharpZ = 0;
+    let sharpRaf = 0;
+    const keepSharp = (z: number, flat: boolean) => {
+      if (flat) {
+        // Flat pages have no screen layer; it is made again when the laptop returns.
+        sharpZ = 0;
+        return;
+      }
+      if (sharpZ > 0 && z <= sharpZ * 1.08) return;
+      sharpZ = Math.max(z, sharpZ);
+      screen.style.willChange = "auto";
+      cancelAnimationFrame(sharpRaf);
+      sharpRaf = requestAnimationFrame(() => {
+        sharpRaf = requestAnimationFrame(() => {
+          screen.style.willChange = "transform";
+        });
+      });
+    };
+
     const apply = () => {
       const set = (k: string, v: string) => el.style.setProperty(k, v);
       let cam: Cam;
@@ -221,6 +246,7 @@ export default function LaptopStory({ children }: { children: ReactNode }) {
         if (flat) el.dataset.flat = flat;
         else delete el.dataset.flat;
       }
+      keepSharp(cam.z, !!flat);
 
       if (st.tab > 0) paintErp(erpRefs, st);
 
@@ -398,6 +424,8 @@ export default function LaptopStory({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      cancelAnimationFrame(sharpRaf);
+      screen.style.willChange = "";
       revert();
     };
   }, [film]);
